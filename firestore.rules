@@ -1,0 +1,140 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCurrency(code) {
+      return code is string && code in ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'INR'];
+    }
+
+    function isValidCategory(category) {
+      return category is string && category in [
+        'DINING',
+        'GROCERIES',
+        'TRANSPORT',
+        'SHOPPING',
+        'HOME',
+        'HEALTH',
+        'ENTERTAINMENT',
+        'TRAVEL',
+        'OTHER'
+      ];
+    }
+
+    function isValidPaymentMethod(method) {
+      return method is string && method in ['CARD', 'CASH', 'BANK', 'DIGITAL'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             data.monthlyBudgetCents is int &&
+             data.monthlyBudgetCents >= 0 &&
+             data.monthlyBudgetCents <= 1000000000 &&
+             isValidCurrency(data.currencyCode);
+    }
+
+    function isValidExpense(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 80 &&
+             data.amountCents is int &&
+             data.amountCents >= 1 &&
+             data.amountCents <= 1000000000 &&
+             isValidCategory(data.category) &&
+             isValidPaymentMethod(data.paymentMethod) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 240)) &&
+             data.incurredAtMillis is int &&
+             data.incurredAtMillis >= 0 &&
+             data.incurredAtMillis <= 4102444800000 &&
+             data.recurring is bool;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'monthlyBudgetCents', 'currencyCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'monthlyBudgetCents', 'currencyCode', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'monthlyBudgetCents', 'currencyCode', 'updatedAt']);
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId);
+
+      match /expenses/{expenseId} {
+        allow get: if isSignedIn() && request.auth.uid == userId && isValidId(expenseId);
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(userId) &&
+                         isValidId(expenseId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'title', 'amountCents', 'category', 'paymentMethod', 'incurredAtMillis', 'recurring', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'amountCents', 'category', 'paymentMethod', 'note', 'incurredAtMillis', 'recurring', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidExpense(incoming());
+
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(userId) &&
+                         isValidId(expenseId) &&
+                         isValidExpense(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amountCents', 'category', 'paymentMethod', 'note', 'incurredAtMillis', 'recurring', 'updatedAt']);
+
+        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(expenseId);
+      }
+    }
+  }
+}

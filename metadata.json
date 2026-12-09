@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "A refined personal expense tracker and spending ledger with visual insights and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

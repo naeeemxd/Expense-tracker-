@@ -1,0 +1,132 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences, display name, currency, and monthly budget target.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name (1 to 80 characters)."
+        },
+        "monthlyBudgetCents": {
+          "type": "integer",
+          "description": "Monthly spending budget in minor currency units (0 to 1,000,000,000)."
+        },
+        "currencyCode": {
+          "type": "string",
+          "enum": ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "INR"],
+          "description": "ISO 4217 currency code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "monthlyBudgetCents",
+        "currencyCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "A single expense entry in a user's personal ledger.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this expense."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short merchant or expense title (1 to 80 characters)."
+        },
+        "amountCents": {
+          "type": "integer",
+          "description": "Expense amount in minor currency units (1 to 1,000,000,000)."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "DINING",
+            "GROCERIES",
+            "TRANSPORT",
+            "SHOPPING",
+            "HOME",
+            "HEALTH",
+            "ENTERTAINMENT",
+            "TRAVEL",
+            "OTHER"
+          ],
+          "description": "Spending category enum."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["CARD", "CASH", "BANK", "DIGITAL"],
+          "description": "Payment instrument enum."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note (up to 240 characters); omitted when empty."
+        },
+        "incurredAtMillis": {
+          "type": "integer",
+          "description": "Unix epoch milliseconds when the expense occurred."
+        },
+        "recurring": {
+          "type": "boolean",
+          "description": "Whether the expense repeats monthly."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "amountCents",
+        "category",
+        "paymentMethod",
+        "incurredAtMillis",
+        "recurring",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Per-user budget profile document."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": {
+        "$ref": "#/entities/Expense"
+      },
+      "description": "User-owned expense ledger subcollection."
+    }
+  }
+}
