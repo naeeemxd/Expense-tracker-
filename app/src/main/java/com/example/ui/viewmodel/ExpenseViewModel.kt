@@ -7,6 +7,8 @@ import com.example.data.model.CurrencyOption
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.PaymentMethod
+import com.example.data.model.TodoItem
+import com.example.data.model.TodoPriority
 import com.example.data.model.UserProfile
 import com.example.data.remote.ExpenseRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -29,6 +31,12 @@ sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
+}
+
+enum class TodoFilter(val label: String) {
+    ALL("All"),
+    ACTIVE("To Do"),
+    DONE("Completed")
 }
 
 data class MonthKey(
@@ -148,6 +156,9 @@ class ExpenseViewModel(
     private val _recurringOnlyFilter = MutableStateFlow(false)
     val recurringOnlyFilter: StateFlow<Boolean> = _recurringOnlyFilter.asStateFlow()
 
+    private val _todoFilter = MutableStateFlow(TodoFilter.ALL)
+    val todoFilter: StateFlow<TodoFilter> = _todoFilter.asStateFlow()
+
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
 
@@ -165,6 +176,24 @@ class ExpenseViewModel(
                 val rootError = firestoreError ?: error
                 Log.w(TAG, "Error observing expenses", rootError)
                 emit(UiState.Error(rootError.localizedMessage ?: "Unable to sync expenses"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Loading
+            )
+
+    val todosState: StateFlow<UiState<List<TodoItem>>> =
+        repository.observeTodos(currentUserId)
+            .map<List<TodoItem>, UiState<List<TodoItem>>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing todos", rootError)
+                emit(UiState.Error(rootError.localizedMessage ?: "Unable to sync to-do list"))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -365,6 +394,103 @@ class ExpenseViewModel(
                 },
                 onFailure = { error ->
                     _feedbackMessage.value = error.localizedMessage ?: "Failed to update settings"
+                }
+            )
+        }
+    }
+
+    fun setTodoFilter(filter: TodoFilter) {
+        _todoFilter.value = filter
+    }
+
+    fun saveTodo(
+        existing: TodoItem?,
+        title: String,
+        priority: TodoPriority,
+        category: ExpenseCategory,
+        estimatedAmountCents: Long?,
+        dueAtMillis: Long?,
+        note: String?,
+        onComplete: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = if (existing == null || existing.id.isBlank()) {
+                repository.addTodo(
+                    userId = currentUserId,
+                    title = title,
+                    priority = priority,
+                    category = category,
+                    estimatedAmountCents = estimatedAmountCents,
+                    dueAtMillis = dueAtMillis,
+                    note = note
+                )
+            } else {
+                repository.updateTodo(
+                    userId = currentUserId,
+                    todoId = existing.id,
+                    title = title,
+                    completed = existing.completed,
+                    priority = priority,
+                    category = category,
+                    estimatedAmountCents = estimatedAmountCents,
+                    dueAtMillis = dueAtMillis,
+                    note = note
+                )
+            }
+            _isSaving.value = false
+            result.fold(
+                onSuccess = {
+                    _feedbackMessage.value = if (existing == null) "To-do added" else "To-do updated"
+                    onComplete()
+                },
+                onFailure = { error ->
+                    _feedbackMessage.value = error.localizedMessage ?: "Failed to save to-do"
+                }
+            )
+        }
+    }
+
+    fun toggleTodo(todo: TodoItem) {
+        viewModelScope.launch {
+            val result = repository.toggleTodoCompleted(
+                userId = currentUserId,
+                todoId = todo.id,
+                completed = !todo.completed
+            )
+            result.onFailure { error ->
+                _feedbackMessage.value = error.localizedMessage ?: "Failed to update to-do"
+            }
+        }
+    }
+
+    fun deleteTodo(todoId: String, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val result = repository.deleteTodo(currentUserId, todoId)
+            _isSaving.value = false
+            result.fold(
+                onSuccess = {
+                    _feedbackMessage.value = "To-do removed"
+                    onComplete()
+                },
+                onFailure = { error ->
+                    _feedbackMessage.value = error.localizedMessage ?: "Failed to delete to-do"
+                }
+            )
+        }
+    }
+
+    fun clearCompletedTodos(completedIds: List<String>) {
+        if (completedIds.isEmpty()) return
+        viewModelScope.launch {
+            val result = repository.clearCompletedTodos(currentUserId, completedIds)
+            result.fold(
+                onSuccess = {
+                    _feedbackMessage.value = "Cleared completed tasks"
+                },
+                onFailure = { error ->
+                    _feedbackMessage.value = error.localizedMessage ?: "Failed to clear tasks"
                 }
             )
         }

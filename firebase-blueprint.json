@@ -19,7 +19,7 @@
         },
         "currencyCode": {
           "type": "string",
-          "enum": ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "INR"],
+          "enum": ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "INR", "AED"],
           "description": "ISO 4217 currency code."
         },
         "createdAt": {
@@ -113,6 +113,76 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TodoItem": {
+      "title": "TodoItem",
+      "description": "A personal or financial to-do item in a user's checklist.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this to-do."
+        },
+        "title": {
+          "type": "string",
+          "description": "To-do title (1 to 100 characters)."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the to-do is completed."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH"],
+          "description": "Priority level enum."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "DINING",
+            "GROCERIES",
+            "TRANSPORT",
+            "SHOPPING",
+            "HOME",
+            "HEALTH",
+            "ENTERTAINMENT",
+            "TRAVEL",
+            "OTHER"
+          ],
+          "description": "Associated spending category."
+        },
+        "estimatedAmountCents": {
+          "type": "integer",
+          "description": "Optional planned amount in minor currency units (1 to 1,000,000,000); omitted when unset."
+        },
+        "dueAtMillis": {
+          "type": "integer",
+          "description": "Optional due date epoch milliseconds; omitted when unset."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note (up to 240 characters); omitted when empty."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "completed",
+        "priority",
+        "category",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -127,6 +197,12 @@
         "$ref": "#/entities/Expense"
       },
       "description": "User-owned expense ledger subcollection."
+    },
+    "/users/{userId}/todos/{todoId}": {
+      "schema": {
+        "$ref": "#/entities/TodoItem"
+      },
+      "description": "User-owned financial and personal to-do checklist subcollection."
     }
   }
 }

@@ -119,7 +119,12 @@ fun BudgetSettingsSheet(
                             selectedCurrency = option
                             errorText = null
                         },
-                        label = { Text("${option.symbol} ${option.code}") }
+                        label = {
+                            Text(
+                                if (option.symbol == option.code) option.code
+                                else "${option.symbol} ${option.code}"
+                            )
+                        }
                     )
                 }
             }

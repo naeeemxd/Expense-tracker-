@@ -58,6 +58,7 @@ import com.example.data.model.CurrencyOption
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.PaymentMethod
+import com.example.data.model.TodoItem
 import com.example.ui.theme.MonoFontFamily
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -81,27 +82,36 @@ fun ExpenseEditorSheet(
         incurredAtMillis: Long,
         recurring: Boolean
     ) -> Unit,
-    onDelete: ((String) -> Unit)? = null
+    onDelete: ((String) -> Unit)? = null,
+    prefillTodo: TodoItem? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var title by remember(existingExpense) { mutableStateOf(existingExpense?.title.orEmpty()) }
-    var amountText by remember(existingExpense) {
+    var title by remember(existingExpense, prefillTodo) {
+        mutableStateOf(existingExpense?.title ?: prefillTodo?.title.orEmpty())
+    }
+    var amountText by remember(existingExpense, prefillTodo) {
         mutableStateOf(
-            if (existingExpense != null && existingExpense.amountCents > 0L) {
-                currency.toMajorString(existingExpense.amountCents)
-            } else {
-                ""
+            when {
+                existingExpense != null && existingExpense.amountCents > 0L ->
+                    currency.toMajorString(existingExpense.amountCents)
+                prefillTodo?.estimatedAmountCents != null && prefillTodo.estimatedAmountCents > 0L ->
+                    currency.toMajorString(prefillTodo.estimatedAmountCents)
+                else -> ""
             }
         )
     }
-    var selectedCategory by remember(existingExpense) {
-        mutableStateOf(existingExpense?.categoryEnum ?: ExpenseCategory.DINING)
+    var selectedCategory by remember(existingExpense, prefillTodo) {
+        mutableStateOf(
+            existingExpense?.categoryEnum ?: prefillTodo?.categoryEnum ?: ExpenseCategory.DINING
+        )
     }
     var selectedPayment by remember(existingExpense) {
         mutableStateOf(existingExpense?.paymentMethodEnum ?: PaymentMethod.CARD)
     }
-    var note by remember(existingExpense) { mutableStateOf(existingExpense?.note.orEmpty()) }
+    var note by remember(existingExpense, prefillTodo) {
+        mutableStateOf(existingExpense?.note ?: prefillTodo?.note.orEmpty())
+    }
     var incurredAtMillis by remember(existingExpense) {
         mutableLongStateOf(existingExpense?.incurredAtMillis ?: System.currentTimeMillis())
     }

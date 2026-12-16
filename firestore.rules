@@ -24,7 +24,7 @@ service cloud.firestore {
     }
 
     function isValidCurrency(code) {
-      return code is string && code in ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'INR'];
+      return code is string && code in ['USD', 'EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'INR', 'AED'];
     }
 
     function isValidCategory(category) {
@@ -43,6 +43,10 @@ service cloud.firestore {
 
     function isValidPaymentMethod(method) {
       return method is string && method in ['CARD', 'CASH', 'BANK', 'DIGITAL'];
+    }
+
+    function isValidPriority(priority) {
+      return priority is string && priority in ['LOW', 'MEDIUM', 'HIGH'];
     }
 
     function isValidUserProfile(data) {
@@ -75,6 +79,21 @@ service cloud.firestore {
              data.incurredAtMillis >= 0 &&
              data.incurredAtMillis <= 4102444800000 &&
              data.recurring is bool;
+    }
+
+    function isValidTodoItem(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 100 &&
+             data.completed is bool &&
+             isValidPriority(data.priority) &&
+             isValidCategory(data.category) &&
+             (!('estimatedAmountCents' in data) || (data.estimatedAmountCents is int && data.estimatedAmountCents >= 1 && data.estimatedAmountCents <= 1000000000)) &&
+             (!('dueAtMillis' in data) || (data.dueAtMillis is int && data.dueAtMillis >= 0 && data.dueAtMillis <= 4102444800000)) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 240));
     }
 
     match /users/{userId} {
@@ -134,6 +153,37 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amountCents', 'category', 'paymentMethod', 'note', 'incurredAtMillis', 'recurring', 'updatedAt']);
 
         allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(expenseId);
+      }
+
+      match /todos/{todoId} {
+        allow get: if isSignedIn() && request.auth.uid == userId && isValidId(todoId);
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(userId) &&
+                         isValidId(todoId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'title', 'completed', 'priority', 'category', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'completed', 'priority', 'category', 'estimatedAmountCents', 'dueAtMillis', 'note', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidTodoItem(incoming());
+
+        allow update: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(userId) &&
+                         isValidId(todoId) &&
+                         isValidTodoItem(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'completed', 'priority', 'category', 'estimatedAmountCents', 'dueAtMillis', 'note', 'updatedAt']);
+
+        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(todoId);
       }
     }
   }

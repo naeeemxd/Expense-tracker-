@@ -83,7 +83,8 @@ enum class CurrencyOption(
     JPY("JPY", "¥", "Japanese Yen", zeroDecimal = true),
     CAD("CAD", "CA$", "Canadian Dollar"),
     AUD("AUD", "A$", "Australian Dollar"),
-    INR("INR", "₹", "Indian Rupee");
+    INR("INR", "₹", "Indian Rupee"),
+    AED("AED", "AED", "UAE Dirham");
 
     fun formatCents(cents: Long, includeDecimals: Boolean = true): String {
         val formatter = NumberFormat.getCurrencyInstance(Locale.US)
@@ -159,4 +160,41 @@ data class UserProfile(
     companion object {
         const val DEFAULT_BUDGET_CENTS = 250_000L
     }
+}
+
+enum class TodoPriority(
+    val label: String,
+    val color: Color,
+    val weight: Int
+) {
+    HIGH("High", CatDining, 3),
+    MEDIUM("Medium", CatShopping, 2),
+    LOW("Low", CatGroceries, 1);
+
+    companion object {
+        fun fromWire(raw: String?): TodoPriority =
+            entries.firstOrNull { it.name == raw } ?: MEDIUM
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TodoItem(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val completed: Boolean = false,
+    val priority: String = TodoPriority.MEDIUM.name,
+    val category: String = ExpenseCategory.OTHER.name,
+    val estimatedAmountCents: Long? = null,
+    val dueAtMillis: Long? = null,
+    val note: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val priorityEnum: TodoPriority
+        get() = TodoPriority.fromWire(priority)
+
+    val categoryEnum: ExpenseCategory
+        get() = ExpenseCategory.fromWire(category)
 }

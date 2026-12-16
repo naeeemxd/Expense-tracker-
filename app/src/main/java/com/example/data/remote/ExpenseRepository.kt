@@ -6,6 +6,8 @@ import com.example.data.model.CurrencyOption
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.PaymentMethod
+import com.example.data.model.TodoItem
+import com.example.data.model.TodoPriority
 import com.example.data.model.UserProfile
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
@@ -278,6 +280,204 @@ class ExpenseRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeTodos(userId: String): Flow<List<TodoItem>> = flow {
+        val uid = requireUserId(userId)
+        val path = "users/$uid/todos"
+        emitAll(
+            db.collection("users").document(uid).collection("todos")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        TodoItem::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(
+                        compareBy<TodoItem> { it.completed }
+                            .thenByDescending { it.priorityEnum.weight }
+                            .thenBy { it.dueAtMillis ?: Long.MAX_VALUE }
+                            .thenByDescending { it.createdAt ?: Timestamp(0, 0) }
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun addTodo(
+        userId: String,
+        title: String,
+        priority: TodoPriority,
+        category: ExpenseCategory,
+        estimatedAmountCents: Long?,
+        dueAtMillis: Long?,
+        note: String?
+    ): Result<Unit> {
+        var docPath = "users/$userId/todos"
+        return try {
+            val uid = requireUserId(userId)
+            val cleanTitle = title.trim()
+            val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+            require(cleanTitle.length in 1..100) { "To-do title must be 1 to 100 characters." }
+            require(estimatedAmountCents == null || estimatedAmountCents in 1L..1_000_000_000L) {
+                "Planned amount must be greater than zero."
+            }
+            require(dueAtMillis == null || dueAtMillis in 0L..4_102_444_800_000L) {
+                "Due date is out of valid range."
+            }
+            require(cleanNote == null || cleanNote.length <= 240) {
+                "Note must be 240 characters or less."
+            }
+
+            val docRef = db.collection("users").document(uid).collection("todos").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "title" to cleanTitle,
+                "completed" to false,
+                "priority" to priority.name,
+                "category" to category.name,
+                "estimatedAmountCents" to estimatedAmountCents,
+                "dueAtMillis" to dueAtMillis,
+                "note" to cleanNote,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateTodo(
+        userId: String,
+        todoId: String,
+        title: String,
+        completed: Boolean,
+        priority: TodoPriority,
+        category: ExpenseCategory,
+        estimatedAmountCents: Long?,
+        dueAtMillis: Long?,
+        note: String?
+    ): Result<Unit> {
+        val docPath = "users/$userId/todos/$todoId"
+        return try {
+            val uid = requireUserId(userId)
+            require(todoId.isNotBlank()) { "To-do ID must not be blank." }
+            val cleanTitle = title.trim()
+            val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+            require(cleanTitle.length in 1..100) { "To-do title must be 1 to 100 characters." }
+            require(estimatedAmountCents == null || estimatedAmountCents in 1L..1_000_000_000L) {
+                "Planned amount must be greater than zero."
+            }
+            require(dueAtMillis == null || dueAtMillis in 0L..4_102_444_800_000L) {
+                "Due date is out of valid range."
+            }
+            require(cleanNote == null || cleanNote.length <= 240) {
+                "Note must be 240 characters or less."
+            }
+
+            val docRef = db.collection("users").document(uid)
+                .collection("todos").document(todoId)
+            val updates = mapOf(
+                "title" to cleanTitle,
+                "completed" to completed,
+                "priority" to priority.name,
+                "category" to category.name,
+                "estimatedAmountCents" to (estimatedAmountCents ?: FieldValue.delete()),
+                "dueAtMillis" to (dueAtMillis ?: FieldValue.delete()),
+                "note" to (cleanNote ?: FieldValue.delete()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleTodoCompleted(
+        userId: String,
+        todoId: String,
+        completed: Boolean
+    ): Result<Unit> {
+        val docPath = "users/$userId/todos/$todoId"
+        return try {
+            val uid = requireUserId(userId)
+            require(todoId.isNotBlank()) { "To-do ID must not be blank." }
+            db.collection("users").document(uid)
+                .collection("todos").document(todoId)
+                .update(
+                    mapOf(
+                        "completed" to completed,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteTodo(userId: String, todoId: String): Result<Unit> {
+        val docPath = "users/$userId/todos/$todoId"
+        return try {
+            val uid = requireUserId(userId)
+            require(todoId.isNotBlank()) { "To-do ID must not be blank." }
+            db.collection("users").document(uid)
+                .collection("todos").document(todoId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearCompletedTodos(userId: String, completedIds: List<String>): Result<Unit> {
+        val basePath = "users/$userId/todos"
+        return try {
+            val uid = requireUserId(userId)
+            val validIds = completedIds.filter { it.isNotBlank() }
+            if (validIds.isEmpty()) return Result.success(Unit)
+            val batch = db.batch()
+            validIds.forEach { todoId ->
+                val ref = db.collection("users").document(uid)
+                    .collection("todos").document(todoId)
+                batch.delete(ref)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, basePath)
             Result.failure(e)
         }
     }

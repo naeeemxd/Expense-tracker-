@@ -99,11 +99,11 @@ test("UserProfile: owner can create and partially update; cross-user and invalid
     })
   );
 
-  // Partial update of budget & currency
+  // Partial update of budget & currency (including AED)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       monthlyBudgetCents: 300000,
-      currencyCode: "EUR",
+      currencyCode: "AED",
       updatedAt: pastTime(1000),
     })
   );
@@ -348,5 +348,134 @@ test("Expense: rejects @DocumentId id field, invalid amounts, oversized strings,
         createdAt: created,
         updatedAt: created,
       })
+  );
+});
+
+test("TodoItem: owner CRUD, completion toggle, cross-user isolation, and validation", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = pastTime(10000);
+
+  // Unauthenticated denied
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("todos").get()
+  );
+
+  // Empty list query succeeds for owner
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("todos").get()
+  );
+
+  // Create without optional fields
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("todos")
+      .doc("todo_1")
+      .set({
+        userId: ALICE_UID,
+        title: "Pay electricity bill",
+        completed: false,
+        priority: "HIGH",
+        category: "HOME",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+
+  // Create with optional amount, due date, and note
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("todos")
+      .doc("todo_2")
+      .set({
+        userId: ALICE_UID,
+        title: "Renew passport",
+        completed: false,
+        priority: "MEDIUM",
+        category: "TRAVEL",
+        estimatedAmountCents: 35000,
+        dueAtMillis: Date.now() + 86400000,
+        note: "Bring two photos",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+
+  // Toggle completed
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("todos")
+      .doc("todo_1")
+      .update({
+        completed: true,
+        updatedAt: pastTime(1000),
+      })
+  );
+
+  // Reject explicit id field on create
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("todos")
+      .doc("todo_bad")
+      .set({
+        id: "todo_bad",
+        userId: ALICE_UID,
+        title: "Bad id",
+        completed: false,
+        priority: "LOW",
+        category: "OTHER",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+
+  // Reject invalid priority
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("todos")
+      .doc("todo_bad_prio")
+      .set({
+        userId: ALICE_UID,
+        title: "Bad priority",
+        completed: false,
+        priority: "URGENT",
+        category: "OTHER",
+        createdAt: created,
+        updatedAt: created,
+      })
+  );
+
+  // Cross-user isolation
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("todos").get()
+  );
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("todos")
+      .doc("todo_1")
+      .update({ completed: false, updatedAt: pastTime(500) })
+  );
+
+  // Delete todo
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("todos")
+      .doc("todo_2")
+      .delete()
   );
 });
